@@ -1,0 +1,13 @@
+[package]
+name = "sinfonia"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "Apache-2.0"
+description = "Sinfonia — a symphony of GPUs. Contract core for the estate wireless GPU platform: device capabilities, the frame-return codec ladder, validated session requests, and deterministic host admission for API-remoted rendering (Mesa Venus/Zink), scoped CUDA shims, and NVENC/Quick Sync frame return."
+repository = "https://github.com/qompassai/sinfonia"
+homepage = "https://github.com/qompassai/sinfonia"
+keywords = ["gpu", "remote-rendering", "streaming", "vulkan", "virtualization"]
+categories = ["graphics", "multimedia", "network-programming"]
+
+[dependencies]

@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "sinfonia"
+abstract: "Sinfonia — a symphony of GPUs. Contract core for the estate wireless GPU platform: device capabilities, the frame-return codec ladder, validated session requests, and deterministic host admission for API-remoted rendering (Mesa Venus/Zink), scoped CUDA shims, and NVENC/Quick Sync frame return."
+authors:
+  - name: "Qompass AI"
+version: 0.1.0
+date-released: 2026-12-08
+repository-code: "https://github.com/Qompass/sinfonia"
+license: Apache-2.0

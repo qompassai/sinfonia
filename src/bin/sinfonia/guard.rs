@@ -8,6 +8,13 @@
 //! - `initialize` (any version) is answered here with the typed
 //!   `-32022` unsupported-version error naming the supported era,
 //!   and is never forwarded: there is no legacy session to open.
+//! - `ping` carrying the modern era's `_meta` fields is answered
+//!   here with an empty result `{}` (ping cure, 2026-12-08): ping
+//!   is a stateless liveness check and the SDK has no ping handler
+//!   (a forwarded modern ping draws `-32601` once the service has
+//!   served a request). Any other `ping` forwards untouched, so
+//!   the SDK's era refusals (`-32022` legacy, `-32602`
+//!   missing/malformed) are preserved exactly.
 //! - Malformed lines are forwarded; the service's own parser is
 //!   the authority on protocol errors (the guard does not invent
 //!   a second error dialect).
@@ -43,12 +50,23 @@ enum Classified {
     /// A notification-shaped `initialize` (no id): it opens
     /// nothing and is answered with nothing; drop it.
     Drop,
+    /// A modern-era `ping` request: answer it here with an empty
+    /// result, carrying this id. The SDK never sees it.
+    AnswerPing(Value),
 }
 
 fn classify(line: &[u8]) -> Classified {
     let Ok(value) = serde_json::from_slice::<Value>(line) else {
         return Classified::Forward;
     };
+    if value.get("method").and_then(Value::as_str) == Some("ping") {
+        return match value.get("id") {
+            Some(id) if !id.is_null() && ping_is_modern(&value) => {
+                Classified::AnswerPing(id.clone())
+            }
+            _ => Classified::Forward,
+        };
+    }
     if value.get("method").and_then(Value::as_str) != Some("initialize") {
         return Classified::Forward;
     }
@@ -56,6 +74,30 @@ fn classify(line: &[u8]) -> Classified {
         Some(id) if !id.is_null() => Classified::RefuseInitialize(id.clone()),
         _ => Classified::Drop,
     }
+}
+
+/// Whether a frame's `params._meta` carries the modern era's
+/// required fields, as the SDK validates them on every forwarded
+/// request: `io.modelcontextprotocol/protocolVersion` naming the
+/// modern version, and `io.modelcontextprotocol/clientCapabilities`
+/// present as an object. (The bunker cure's check, ported verbatim
+/// in shape: primo mirror bunker @ 4f65926.)
+fn ping_is_modern(value: &Value) -> bool {
+    let Some(meta) = value
+        .get("params")
+        .and_then(|p| p.get("_meta"))
+        .and_then(Value::as_object)
+    else {
+        return false;
+    };
+    let version_ok = meta
+        .get("io.modelcontextprotocol/protocolVersion")
+        .and_then(Value::as_str)
+        == Some(SUPPORTED_ERA);
+    let caps_ok = meta
+        .get("io.modelcontextprotocol/clientCapabilities")
+        .is_some_and(Value::is_object);
+    version_ok && caps_ok
 }
 
 fn refusal_frame(id: &Value) -> String {
@@ -71,6 +113,10 @@ fn refusal_frame(id: &Value) -> String {
         },
     })
     .to_string()
+}
+
+fn ping_frame(id: &Value) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "result": {}}).to_string()
 }
 
 /// Read stdin line by line, refusing legacy handshakes and
@@ -112,6 +158,13 @@ pub async fn run(
                 out.flush().await?;
             }
             Classified::Drop => {}
+            Classified::AnswerPing(id) => {
+                let frame = ping_frame(&id);
+                let mut out = stdout.lock().await;
+                out.write_all(frame.as_bytes()).await?;
+                out.write_all(b"\n").await?;
+                out.flush().await?;
+            }
         }
     }
     // Signal EOF to the service's read side so it can end; the
@@ -188,5 +241,38 @@ mod tests {
             classify_str("{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{}}"),
             Classified::Drop
         ));
+    }
+    #[test]
+    fn modern_ping_is_answered_at_the_guard() {
+        let frame = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}";
+        match classify_str(frame) {
+            Classified::AnswerPing(id) => assert_eq!(id, json!(4)),
+            _ => panic!("modern ping must be answered at the guard"),
+        }
+        let frame_out = ping_frame(&json!(4));
+        let parsed: Value = serde_json::from_str(&frame_out).expect("ping frame is JSON");
+        assert_eq!(parsed["result"], json!({}));
+        assert!(parsed.get("error").is_none());
+    }
+
+    #[test]
+    fn non_modern_ping_forwards_to_the_sdks_era_refusals() {
+        // Legacy-era _meta, missing _meta, empty params, and a
+        // modern version without clientCapabilities all forward
+        // untouched, so the SDK's era refusals (-32022 legacy,
+        // -32602 missing/malformed) are preserved exactly. A
+        // notification-shaped ping (no id) also forwards, as today.
+        for frame in [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2025-06-18\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"ping\",\"params\":{}}",
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"ping\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\"}}}",
+            "{\"jsonrpc\":\"2.0\",\"method\":\"ping\",\"params\":{\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}",
+        ] {
+            assert!(
+                matches!(classify_str(frame), Classified::Forward),
+                "expected forward for {frame}"
+            );
+        }
     }
 }

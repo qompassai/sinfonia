@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sinfonia": {
+      "command": "/opt/sinfonia/bin/sinfonia",
+      "args": []
+    }
+  }
+}

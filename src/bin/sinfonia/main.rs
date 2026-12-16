@@ -13,11 +13,15 @@
 //!
 //! Usage:
 //! - `sinfonia` — the MCP server (unknown arguments are warned
-//!   about and ignored; the server is stateless and holds no
-//!   home directory).
+//!   about and ignored; the server is stateless). At startup it
+//!   strictly loads its XDG config file (see `config`): a missing
+//!   file means defaults, a malformed file or unknown key is a
+//!   startup refusal. The file carries no settings — sinfonia has
+//!   no behaviour settings to configure.
 
 #![forbid(unsafe_code)]
 
+mod config;
 mod guard;
 mod server;
 
@@ -69,6 +73,10 @@ async fn run() -> std::io::Result<()> {
 }
 
 fn main() -> ExitCode {
+    if let Err(e) = config::load() {
+        eprintln!("{e}");
+        return ExitCode::FAILURE;
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     for arg in &args {
         eprintln!("sinfonia: ignoring unknown arg {arg}");

@@ -39,6 +39,29 @@ The contract core, and the whole of the 0.1.0 release:
 Zero dependencies, no `unsafe` code, no clocks, no randomness, no
 I/O in the decision path.
 
+## The MCP face at 0.2.0
+
+The library is unchanged — the contract core above is still the
+whole vocabulary. 0.2.0 adds the fleet face: a `sinfonia` binary
+that serves the contract as an MCP server (rmcp, modern era only,
+2026-07-28; sessions open with `server/discover` and a legacy
+`initialize` is refused with the typed `-32022` error). The tools
+invent no operations — each is one contract surface:
+
+- **Introspection** — `sinfonia_info` (identity, vocabulary, and
+  every platform bound, read from the library), `sinfonia_device_classes`,
+  `sinfonia_codec_ladder`.
+- **Validation** — `sinfonia_device_validate` and
+  `sinfonia_session_validate` run the contract's validating
+  constructors; a rejection is the contract's own typed error.
+- **Decision** — `sinfonia_codec_negotiate` (the ladder
+  negotiation) and `sinfonia_admission_decide` (the deterministic
+  admission verdict: admit naming device and codec, or deny
+  naming the rule).
+
+`server.json` and `.well-known/agent-card.json` are derived
+artefacts, generated from the built server's live `tools/list`.
+
 ## Road ahead
 
 The S0 spikes come first: the Sunshine/Moonlight return leg, the
